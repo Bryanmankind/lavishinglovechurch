@@ -582,7 +582,7 @@ export default function App() {
               <div className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
                 <div className="max-w-2xl">
                   <p className="text-gold-light text-xs sm:text-sm font-medium tracking-[0.14em] mb-3 sm:mb-4">
-                    Lavishing Love Church · Rivers State, Nigeria
+                    Lavishing Love Church · Rivers State, Nigeria.
                   </p>
 
                   <h1 className="font-serif font-semibold text-white text-[clamp(2.15rem,4.3vw,3.9rem)] leading-[1.06] tracking-[-0.015em] mb-4 sm:mb-5">
