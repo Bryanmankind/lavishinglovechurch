@@ -39,6 +39,12 @@ import {
   loadUpcomingPrograms,
   saveUpcomingProgramsState,
 } from './data/upcomingPrograms';
+import {
+  forwardVisitToSheetWebhook,
+  loadVisitSubmissions,
+  saveVisitSubmissions,
+  type VisitSubmission,
+} from './data/visitSubmissions';
 
 const LOGO_SRC = '/assets/aistudio/ChatGPT_Image_Jul_19__2026__03_21_53_PM_e592cf6d.png';
 
@@ -90,6 +96,7 @@ export default function App() {
   const [blogMessages, setBlogMessages] = useState<BlogMessage[]>(loadBlogMessages);
   const [selectedBlogId, setSelectedBlogId] = useState<string | null>(getInitialBlogIdFromHash);
   const [upcomingPrograms, setUpcomingPrograms] = useState<UpcomingProgram[]>(loadUpcomingPrograms);
+  const [visitSubmissions, setVisitSubmissions] = useState<VisitSubmission[]>(loadVisitSubmissions);
 
   const [selectedVisitService, setSelectedVisitService] = useState(
     'Main Worship — Sunday, 8:00 AM'
@@ -196,6 +203,23 @@ export default function App() {
     setUpcomingPrograms((prev) => {
       const updated = prev.filter((p) => p.id !== id);
       saveUpcomingProgramsState(updated);
+      return updated;
+    });
+  };
+
+  const handleRecordVisit = async (submission: VisitSubmission) => {
+    setVisitSubmissions((prev) => {
+      const updated = [submission, ...prev];
+      saveVisitSubmissions(updated);
+      return updated;
+    });
+    void forwardVisitToSheetWebhook(submission);
+  };
+
+  const handleDeleteVisit = (id: string) => {
+    setVisitSubmissions((prev) => {
+      const updated = prev.filter((v) => v.id !== id);
+      saveVisitSubmissions(updated);
       return updated;
     });
   };
@@ -483,6 +507,7 @@ export default function App() {
         {currentPage === 'visit' && (
           <VisitPage
             initialService={selectedVisitService}
+            onRecordVisit={handleRecordVisit}
             onBackHome={() => navigateToPage('home')}
             onOpenGive={() => navigateToPage('give')}
           />
@@ -519,6 +544,9 @@ export default function App() {
             onPublishProgram={handlePublishProgram}
             onDeleteProgram={handleDeleteProgram}
             onViewPrograms={() => navigateToPage('home', 'programs')}
+            visitSubmissions={visitSubmissions}
+            onDeleteVisit={handleDeleteVisit}
+            onOpenVisitPage={() => openVisitWithService()}
             onBackHome={() => navigateToPage('home')}
           />
         )}

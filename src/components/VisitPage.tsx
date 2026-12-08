@@ -12,9 +12,11 @@ import {
   Users,
 } from 'lucide-react';
 import SocialLinks from './SocialLinks';
+import { formatSqlDatetime, VisitSubmission } from '../data/visitSubmissions';
 
 interface VisitPageProps {
   initialService: string;
+  onRecordVisit?: (submission: VisitSubmission) => Promise<void> | void;
   onBackHome: () => void;
   onOpenGive: () => void;
 }
@@ -27,6 +29,7 @@ const SERVICE_OPTIONS = [
 
 export default function VisitPage({
   initialService,
+  onRecordVisit,
   onBackHome,
   onOpenGive,
 }: VisitPageProps) {
@@ -38,6 +41,7 @@ export default function VisitPage({
   const [bringingChildren, setBringingChildren] = useState(false);
   const [prayerNote, setPrayerNote] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
@@ -51,8 +55,9 @@ export default function VisitPage({
       ? [initialService, ...SERVICE_OPTIONS]
       : SERVICE_OPTIONS;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     if (!fullName.trim()) {
       setError('Please enter your full name so our hospitality team can welcome you.');
       return;
@@ -63,8 +68,30 @@ export default function VisitPage({
       return;
     }
     setError('');
-    setSubmitted(true);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setSubmitting(true);
+    try {
+      await onRecordVisit?.({
+        id: `visit-${Date.now().toString(36)}`,
+        full_name: fullName.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+        preferred_service: service,
+        guests,
+        bringing_children: bringingChildren,
+        prayer_note: prayerNote.trim(),
+        submitted_at: formatSqlDatetime(new Date()),
+      });
+      setSubmitted(true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'We could not save your visit details right now. Please try again.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -298,9 +325,10 @@ export default function VisitPage({
                   <div className="pt-2 flex flex-col sm:flex-row sm:items-center gap-4">
                     <button
                       type="submit"
-                      className="inline-flex items-center justify-center gap-2 bg-crimson text-white px-8 py-4 rounded-md text-sm font-semibold hover:bg-crimson-deep transition-colors duration-200 cursor-pointer"
+                      disabled={submitting}
+                      className="inline-flex items-center justify-center gap-2 bg-crimson text-white px-8 py-4 rounded-md text-sm font-semibold hover:bg-crimson-deep disabled:opacity-60 disabled:cursor-not-allowed transition-colors duration-200 cursor-pointer"
                     >
-                      Confirm Your Visit
+                      {submitting ? 'Saving Your Visit...' : 'Confirm Your Visit'}
                       <ArrowRight size={16} />
                     </button>
                     <span className="text-xs text-ink-muted">

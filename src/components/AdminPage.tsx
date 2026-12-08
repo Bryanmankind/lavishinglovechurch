@@ -6,11 +6,15 @@ import {
   Calendar,
   Check,
   Clock,
+  Copy,
+  Download,
+  FileSpreadsheet,
   FileUp,
   ImagePlus,
   MapPin,
   Phone,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { BlogMessage, estimateReadTime } from '../data/blogMessages';
@@ -18,6 +22,16 @@ import {
   THANKSGIVING_FLYER_SRC,
   UpcomingProgram,
 } from '../data/upcomingPrograms';
+import {
+  downloadVisitCsv,
+  downloadVisitExcel,
+  getVisitSheetsWebhookUrl,
+  GOOGLE_APPS_SCRIPT_TEMPLATE,
+  isValidHttpUrl,
+  saveVisitSheetsWebhookUrl,
+  VISIT_CSV_HEADERS,
+  VisitSubmission,
+} from '../data/visitSubmissions';
 
 interface AdminPageProps {
   messages: BlogMessage[];
@@ -28,10 +42,13 @@ interface AdminPageProps {
   onPublishProgram: (program: UpcomingProgram) => void;
   onDeleteProgram: (id: string) => void;
   onViewPrograms: () => void;
+  visitSubmissions: VisitSubmission[];
+  onDeleteVisit: (id: string) => void;
+  onOpenVisitPage: () => void;
   onBackHome: () => void;
 }
 
-type AdminTab = 'messages' | 'programs';
+type AdminTab = 'messages' | 'programs' | 'visits';
 
 const SERIES_OPTIONS = [
   'Church Extract',
@@ -125,9 +142,16 @@ export default function AdminPage({
   onPublishProgram,
   onDeleteProgram,
   onViewPrograms,
+  visitSubmissions,
+  onDeleteVisit,
+  onOpenVisitPage,
   onBackHome,
 }: AdminPageProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('messages');
+  const [sheetsOpen, setSheetsOpen] = useState(false);
+  const [webhookInput, setWebhookInput] = useState(getVisitSheetsWebhookUrl);
+  const [webhookStatus, setWebhookStatus] = useState('');
+  const [copiedScript, setCopiedScript] = useState(false);
 
   // Message Blog Composer State
   const [title, setTitle] = useState('');
@@ -350,7 +374,7 @@ export default function AdminPage({
             </div>
 
             <div className="flex flex-wrap items-center gap-3 shrink-0">
-              {activeTab === 'messages' ? (
+              {activeTab === 'messages' && (
                 <button
                   type="button"
                   onClick={() => onViewBlog()}
@@ -359,7 +383,8 @@ export default function AdminPage({
                   <BookOpen size={16} className="text-crimson" />
                   View Published Blog ({messages.length})
                 </button>
-              ) : (
+              )}
+              {activeTab === 'programs' && (
                 <button
                   type="button"
                   onClick={onViewPrograms}
@@ -369,11 +394,23 @@ export default function AdminPage({
                   View Upcoming Programs ({programs.length})
                 </button>
               )}
+              {activeTab === 'visits' && (
+                <button
+                  type="button"
+                  onClick={() => downloadVisitExcel(visitSubmissions)}
+                  className="inline-flex items-center justify-center gap-2 bg-crimson hover:bg-crimson-deep text-white px-6 py-3.5 rounded-md text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FileSpreadsheet size={16} />
+                  {visitSubmissions.length > 0
+                    ? `Download Excel (${visitSubmissions.length})`
+                    : 'Download Excel Template'}
+                </button>
+              )}
             </div>
           </div>
 
           {/* Studio Workspace Segmented Tabs */}
-          <div className="mt-8 inline-flex items-center gap-1 p-1 bg-alabaster border border-hairline rounded-md">
+          <div className="mt-8 inline-flex flex-wrap items-center gap-1 p-1 bg-alabaster border border-hairline rounded-md">
             <button
               type="button"
               onClick={() => {
@@ -403,6 +440,21 @@ export default function AdminPage({
             >
               <Calendar size={15} />
               <span>Upcoming Programs ({programs.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('visits');
+                setPublishNotice(null);
+              }}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'visits'
+                  ? 'bg-crimson text-white shadow-sm'
+                  : 'text-ink-body hover:text-crimson'
+              }`}
+            >
+              <Users size={15} />
+              <span>Visit Requests ({visitSubmissions.length})</span>
             </button>
           </div>
         </div>
@@ -444,7 +496,7 @@ export default function AdminPage({
             </div>
           )}
 
-          {activeTab === 'messages' ? (
+          {activeTab === 'messages' && (
             <div className="grid lg:grid-cols-12 gap-10 items-start">
               {/* Left: Message Composer Form */}
               <div className="lg:col-span-7 bg-white border border-hairline p-7 sm:p-10">
@@ -773,7 +825,9 @@ export default function AdminPage({
                 </div>
               </div>
             </div>
-          ) : (
+          )}
+
+          {activeTab === 'programs' && (
             <div className="grid lg:grid-cols-12 gap-10 items-start">
               {/* Left: Upcoming Program Composer Form */}
               <div className="lg:col-span-7 bg-white border border-hairline p-7 sm:p-10">
@@ -1122,6 +1176,218 @@ export default function AdminPage({
                   )}
                 </div>
               </div>
+            </div>
+          )}
+
+          {activeTab === 'visits' && (
+            <div className="bg-white border border-hairline p-7 sm:p-10">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-hairline pb-6 mb-6">
+                <div>
+                  <h2 className="font-serif text-3xl font-semibold text-ink">
+                    Plan Your Visit Submissions
+                  </h2>
+                  <p className="text-sm text-ink-muted mt-1">
+                    Download guest registrations directly as an Excel spreadsheet (.xlsx) or CSV file with{' '}
+                    <span className="font-mono text-xs text-ink">YYYY-MM-DD HH:mm:ss</span>{' '}
+                    timestamps.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => downloadVisitExcel(visitSubmissions)}
+                    className="inline-flex items-center gap-2 bg-crimson text-white px-5 py-3 rounded-md text-xs sm:text-sm font-semibold hover:bg-crimson-deep transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <FileSpreadsheet size={15} />
+                    {visitSubmissions.length > 0
+                      ? 'Download Excel (.xlsx)'
+                      : 'Download Excel Template'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadVisitCsv(visitSubmissions)}
+                    className="inline-flex items-center gap-2 bg-white border border-hairline hover:border-crimson text-ink hover:text-crimson px-4 py-3 rounded-md text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Download size={15} />
+                    {visitSubmissions.length > 0 ? 'Download CSV' : 'CSV Template'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenVisitPage}
+                    className="inline-flex items-center gap-1.5 bg-white border border-hairline hover:border-crimson text-ink-body hover:text-crimson px-4 py-3 rounded-md text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Open Visit Form
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+                <p className="text-xs text-ink-muted">
+                  Columns:{' '}
+                  <span className="font-mono text-ink">
+                    {VISIT_CSV_HEADERS.join(', ')}
+                  </span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSheetsOpen((prev) => !prev)}
+                  className="text-xs font-semibold text-crimson hover:text-gold-deep transition-colors cursor-pointer"
+                >
+                  {sheetsOpen
+                    ? 'Hide Live Google Sheet Setup'
+                    : 'Auto-Send to Google Sheets / Excel?'}
+                </button>
+              </div>
+
+              {sheetsOpen && (
+                <div className="mb-8 bg-alabaster border border-hairline p-6 space-y-4">
+                  <div>
+                    <h3 className="font-serif text-xl font-semibold text-ink">
+                      Optional: Auto-Append Every Visit to a Google Sheet
+                    </h3>
+                    <p className="text-xs sm:text-sm text-ink-body mt-1 leading-relaxed">
+                      In Google Sheets, open <strong>Extensions &rarr; Apps Script</strong>, paste the script below, deploy as a <strong>Web App (Anyone can access)</strong>, and paste your Web App URL in <code className="font-mono text-xs bg-white px-1.5 py-0.5 border border-hairline">VITE_SHEETS_WEBHOOK_URL</code> or below.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-3">
+                    <input
+                      type="url"
+                      value={webhookInput}
+                      onChange={(e) => {
+                        setWebhookInput(e.target.value);
+                        setWebhookStatus('');
+                      }}
+                      placeholder="https://script.google.com/macros/s/.../exec"
+                      className="flex-1 px-4 py-2.5 text-sm text-ink bg-white border border-hairline rounded-md focus:outline-none focus:border-crimson"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const trimmed = webhookInput.trim();
+                        if (trimmed && !isValidHttpUrl(trimmed)) {
+                          setWebhookStatus('Please enter a valid https:// Google Apps Script URL.');
+                          return;
+                        }
+                        saveVisitSheetsWebhookUrl(trimmed);
+                        setWebhookStatus(
+                          trimmed
+                            ? 'Spreadsheet webhook URL saved in this browser.'
+                            : 'Spreadsheet webhook URL cleared.'
+                        );
+                      }}
+                      className="bg-crimson hover:bg-crimson-deep text-white px-5 py-2.5 rounded-md text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Save Sheet URL
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (navigator.clipboard) {
+                          navigator.clipboard
+                            .writeText(GOOGLE_APPS_SCRIPT_TEMPLATE)
+                            .catch(() => {});
+                        }
+                        setCopiedScript(true);
+                        setTimeout(() => setCopiedScript(false), 2400);
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 bg-white border border-hairline hover:border-crimson text-ink px-4 py-2.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Copy size={14} />
+                      {copiedScript ? 'Script Copied' : 'Copy Apps Script'}
+                    </button>
+                  </div>
+
+                  {webhookStatus && (
+                    <p className="text-xs font-medium text-crimson">{webhookStatus}</p>
+                  )}
+                </div>
+              )}
+
+              {visitSubmissions.length === 0 ? (
+                <div className="bg-alabaster border border-hairline p-8 text-center">
+                  <p className="font-serif text-2xl font-semibold text-ink mb-2">
+                    No Visit Submissions Recorded Yet
+                  </p>
+                  <p className="text-sm text-ink-body max-w-xl mx-auto mb-6">
+                    Whenever guests submit the Plan Your Visit form, their details appear here right away so you can export them to Excel (.xlsx) or CSV in one click.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => downloadVisitExcel([])}
+                      className="inline-flex items-center gap-2 bg-crimson hover:bg-crimson-deep text-white px-5 py-2.5 rounded-md text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      <FileSpreadsheet size={14} />
+                      Download Excel (.xlsx) Template
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadVisitCsv([])}
+                      className="inline-flex items-center gap-2 bg-white border border-hairline hover:border-crimson text-ink px-5 py-2.5 rounded-md text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      <Download size={14} className="text-crimson" />
+                      Download CSV Template
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="overflow-x-auto border border-hairline">
+                  <table className="w-full text-left border-collapse text-sm">
+                    <thead>
+                      <tr className="bg-alabaster border-b border-hairline text-xs font-semibold text-ink-muted">
+                        <th className="py-3 px-4">Guest</th>
+                        <th className="py-3 px-4">Contact</th>
+                        <th className="py-3 px-4">Gathering</th>
+                        <th className="py-3 px-4">Party</th>
+                        <th className="py-3 px-4">Submitted At</th>
+                        <th className="py-3 px-4 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-hairline">
+                      {visitSubmissions.map((entry) => (
+                        <tr key={entry.id} className="hover:bg-alabaster/50">
+                          <td className="py-3.5 px-4 align-top">
+                            <p className="font-semibold text-ink">{entry.full_name}</p>
+                            {entry.prayer_note && (
+                              <p className="text-xs text-ink-muted mt-0.5 max-w-xs line-clamp-2">
+                                {entry.prayer_note}
+                              </p>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 align-top text-xs text-ink-body">
+                            <p>{entry.email}</p>
+                            {entry.phone && (
+                              <p className="text-ink-muted tabular-nums mt-0.5">{entry.phone}</p>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 align-top text-xs text-ink-body">
+                            {entry.preferred_service}
+                          </td>
+                          <td className="py-3.5 px-4 align-top text-xs text-ink-body tabular-nums">
+                            {entry.guests} {entry.guests === '1' ? 'guest' : 'guests'}
+                            {entry.bringing_children ? ' · Kids check-in' : ''}
+                          </td>
+                          <td className="py-3.5 px-4 align-top font-mono text-xs text-ink-muted tabular-nums whitespace-nowrap">
+                            {entry.submitted_at}
+                          </td>
+                          <td className="py-3.5 px-4 align-top text-right">
+                            <button
+                              type="button"
+                              onClick={() => onDeleteVisit(entry.id)}
+                              aria-label={`Remove visit submission from ${entry.full_name}`}
+                              className="p-1.5 text-ink-muted hover:text-crimson transition-colors cursor-pointer"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
         </div>
